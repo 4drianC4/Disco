@@ -1,1 +1,1 @@
-export { getAdmissions as GET } from "@/features/admissions/backend/admission.controller";
+export { getAdmissions as GET } from "@/features/admissions/backend/controllers/admission/crud/list";

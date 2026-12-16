@@ -4,19 +4,34 @@
 
 - **Aporte vertical por persona.** Cada integrante entrega datos + endpoint + pantalla del mismo comportamiento (`Proyecto/2`). Si el código se organizara por capas (`controllers/`, `components/`…), cada PR tocaría carpetas de todos los equipos y los conflictos se multiplicarían.
 - **Dos apartados explícitos.** La secuencia del curso enseña backend (semanas 1–2) y luego frontend (semana 3). Separar `backend/` y `frontend/` dentro del módulo hace visible esa frontera y permite que `server-only` + ESLint la vigilen.
-- **Contrato en la raíz.** El esquema Zod es lo único que cruza: el formulario lo usa con `zodResolver`, el controlador lo vuelve a validar. Al ser puro, importarlo desde el cliente no arrastra Prisma al bundle.
+- **Contrato en `shared/schemas/`.** El esquema Zod es lo único que cruza: el formulario lo usa con `zodResolver`, el controlador lo vuelve a validar. Al ser puro, importarlo desde el cliente no arrastra Prisma al bundle.
 - **Monolito.** Un solo `package.json`, un solo build, un solo despliegue en Vercel / imagen Docker. Las fronteras son de carpetas, no de procesos.
 
 ## Anatomía de un módulo
 
 ```text
 src/features/<modulo>/
-├─ <entidad>.schema.ts        # contrato puro (zod + tipos)
-├─ <entidad>.schema.test.ts
-├─ backend/
-│  ├─ <entidad>.controller.ts # server-only; un export por verbo HTTP
-│  ├─ <entidad>.service.ts    # server-only; reglas + Prisma
-│  └─ <entidad>.service.test.ts (integración, base de test)
+├─ shared/
+│  └─ schemas/
+│     ├─ <entidad>.schema.ts       # contrato Zod puro: lo validan frontend y backend
+│     └─ <entidad>.schema.test.ts
+├─ backend/                        # todo server-only
+│  ├─ dtos/
+│  │  └─ <entidad>.dto.ts          # select público de Prisma + mapeo fila → DTO
+│  ├─ services/
+│  │  └─ <entidad>/
+│  │     ├─ <accion>.ts            # endpoints personalizados (reglas de negocio propias)
+│  │     └─ crud/
+│  │        ├─ create.ts
+│  │        ├─ list.ts
+│  │        ├─ get.ts
+│  │        ├─ update.ts
+│  │        └─ delete.ts           # solo los que el módulo necesita
+│  └─ controllers/
+│     └─ <entidad>/                # misma estructura que services/
+│        ├─ <accion>.ts
+│        └─ crud/
+│           └─ create.ts …         # un archivo por operación, un export por verbo HTTP
 └─ frontend/
    ├─ <entidad>-api.ts        # fetch tipado (cliente)
    ├─ <entidad>-form.tsx
@@ -24,7 +39,9 @@ src/features/<modulo>/
    └─ <modulo>-panel.tsx      # compone y coordina (revision/onSaved)
 ```
 
-Módulos con dos entidades (`drinks`: category + drink; `reservations`: table + reservation) repiten el trío por entidad dentro de las mismas carpetas: `category.schema.ts`, `backend/category.service.ts`, `frontend/category-form.tsx`, etc.
+Módulos con dos entidades (`drinks`: category + drink; `reservations`: table + reservation) repiten la estructura por entidad dentro de las mismas carpetas: `shared/schemas/category.schema.ts`, `backend/dtos/category.dto.ts`, `backend/services/category/crud/…`, `backend/controllers/category/crud/…`, `frontend/category-form.tsx`, etc.
+
+Dentro de `backend/` las capas son: `controllers/` (HTTP: guard, origin, parse, `apiError`) → `services/` (reglas + Prisma) → `dtos/` (qué columnas salen y con qué forma). Las operaciones estándar van en `crud/`; un caso de uso con reglas propias (p. ej. `check-in.ts`, `close-event.ts`) va junto a `crud/`, no dentro. Los imports entre capas usan el alias `@/features/<modulo>/…` en lugar de rutas `../../../`.
 
 Si `frontend/` supera ~8 archivos, se permite subdividir en `frontend/components/` y `frontend/hooks/`; no antes.
 
@@ -53,7 +70,7 @@ export default defineConfig([
     files: ["src/features/*/frontend/**/*.{ts,tsx}"],
     rules: {
       "no-restricted-imports": ["error", { patterns: [
-        { group: ["**/backend", "**/backend/**"], message: "El frontend no importa backend: usa el contrato (*.schema.ts) o la API HTTP." },
+        { group: ["**/backend", "**/backend/**"], message: "El frontend no importa backend: usa el contrato (shared/schemas) o la API HTTP." },
         { group: serverOnlyInfra, message: "Infraestructura de servidor: prohibida en frontend." },
         { group: ["@/features/*/frontend/**", "../../*/frontend/**"], message: "No importes la UI de otro módulo; súbela a src/shared/ui si es común." },
       ] }],
@@ -72,7 +89,7 @@ export default defineConfig([
 
   // 3. El contrato es puro.
   {
-    files: ["src/features/*/*.schema.ts"],
+    files: ["src/features/*/shared/**/*.ts"],
     rules: {
       "no-restricted-imports": ["error", { patterns: [
         { group: ["**/backend/**", "**/frontend/**", ...serverOnlyInfra], message: "Un contrato solo importa zod y otros contratos." },
@@ -107,7 +124,7 @@ drinks ◄── bar-sales (precio y disponibilidad)
 
 - Las FK se mantienen; no se eliminan para "aparentar independencia".
 - `admissions` y `bar-sales` hacen la escritura condicional en **su** servicio y dentro de **su** transacción (p. ej. `tx.event.updateMany({ where: { id, status: "OPEN", admissionCount: { lt: capacity } } … })`). Eso es acceso a una tabla ajena acordado en el contrato, no una llamada al servicio de eventos.
-- Para lecturas simples de otro módulo se puede importar una función de su `backend/*.service.ts` desde otro `backend/`. Nunca desde `frontend/`.
+- Para lecturas simples de otro módulo se puede importar una función de su `backend/services/**` desde otro `backend/`. Nunca desde `frontend/`.
 - Mientras otro equipo no termina: usar el seed y fixtures compatibles con el contrato, marcados como simulados.
 
 ## Errores típicos que esta estructura evita

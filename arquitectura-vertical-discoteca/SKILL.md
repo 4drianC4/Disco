@@ -10,13 +10,13 @@ Esta skill traduce los apuntes del curso (README, `Proyecto/4. Arquitectura vert
 ## Principios (no negociables)
 
 1. **Un repo, una app Next.js.** Backend (Route Handlers) y frontend (App Router) conviven en el mismo proyecto y despliegue. Nada de microservicios ni workspaces.
-2. **Se organiza por dominio, no por capa.** Todo lo de "eventos" vive en `src/features/events/`. Dentro de cada módulo hay exactamente dos apartados: `backend/` y `frontend/`, unidos por un **contrato puro** (`<entidad>.schema.ts`) en la raíz del módulo.
+2. **Se organiza por dominio, no por capa.** Todo lo de "eventos" vive en `src/features/events/`. Dentro de cada módulo hay exactamente dos apartados: `backend/` y `frontend/`, unidos por un **contrato puro** (`shared/schemas/<entidad>.schema.ts`). Dentro de `backend/` hay capas: `dtos/`, `services/<entidad>/{crud/, <accion>.ts}` y `controllers/<entidad>/{crud/, <accion>.ts}`.
 3. **`src/app/` es solo enrutado.** `route.ts` re-exporta controladores; `page.tsx` compone componentes del módulo. Cero lógica de negocio en `app/`.
 4. **Las dependencias fluyen en un solo sentido.**
-   - HTTP: `app/api/**/route.ts` → `backend/*.controller.ts` → (`requireRoles` + schema Zod) → `backend/*.service.ts` → Prisma.
+   - HTTP: `app/api/**/route.ts` → `backend/controllers/<entidad>/**` → (`requireRoles` + schema Zod) → `backend/services/<entidad>/**` → Prisma (con el `select` de `backend/dtos/`).
    - UI: `app/**/page.tsx` → `frontend/*.tsx` → contrato + `fetch` a la API (o, en Server Components, el servicio tras autorizar).
 5. **El frontend nunca importa backend** (ni `prisma`, ni `auth`, ni `access`). Todo archivo de backend empieza con `import "server-only"`.
-6. **Sin ceremonia.** Nada de repositorios, fábricas ni contenedores de inyección "por patrón". Controller + service + schema basta.
+6. **Sin ceremonia.** Nada de repositorios, fábricas ni contenedores de inyección "por patrón". Controller + service + dto + schema basta.
 
 ## Árbol objetivo
 
@@ -42,11 +42,12 @@ discoteca/
 │  ├─ features/
 │  │  ├─ users/
 │  │  ├─ events/
-│  │  │  ├─ event.schema.ts            # CONTRATO: Zod de entrada + DTO de salida + tipos
+│  │  │  ├─ shared/schemas/event.schema.ts  # CONTRATO: Zod de entrada + DTO de salida + tipos
 │  │  │  ├─ event.schema.test.ts
 │  │  │  ├─ backend/
-│  │  │  │  ├─ event.controller.ts     # HTTP ↔ dominio: guard, origin, parse, apiError
-│  │  │  │  └─ event.service.ts        # reglas + Prisma (server-only)
+│  │  │  │  ├─ dtos/event.dto.ts       # select público de Prisma
+│  │  │  │  ├─ services/event/crud/    # create.ts, list.ts, update.ts (reglas + Prisma)
+│  │  │  │  └─ controllers/event/crud/ # create.ts, list.ts, update.ts (guard, origin, parse, apiError)
 │  │  │  └─ frontend/
 │  │  │     ├─ event-api.ts            # fetch tipado a /api/events
 │  │  │     ├─ event-form.tsx          # "use client" + RHF + zodResolver
@@ -87,11 +88,12 @@ Mapa módulo → modelos → rutas (de `Proyecto/4`):
 
 ## Qué va en cada apartado
 
-**Contrato (`<entidad>.schema.ts`, raíz del módulo)** — puro: solo `zod` y tipos. Esquemas de entrada `.strict()` (nunca aceptan `role`, `totalCents`, contadores, actor), esquema del DTO de respuesta (fechas como string ISO) y `z.infer`. Es lo único que importan *ambos* lados. Equivale a la carpeta `shared/` del módulo en los apuntes; aquí es un archivo para respetar los dos apartados.
+**Contrato (`shared/schemas/<entidad>.schema.ts`)** — puro: solo `zod` y tipos. Esquemas de entrada `.strict()` (nunca aceptan `role`, `totalCents`, contadores, actor), esquema del DTO de respuesta (fechas como string ISO) y `z.infer`. Es lo único que importan *ambos* lados.
 
 **`backend/`** — `import "server-only"` en la primera línea.
-- `*.controller.ts`: una función por verbo (`getEvents`, `postEvent`, `patchEvent`). Orden fijo: `requireRoles` → `requireSameOrigin` (mutaciones) → `await context.params` + `z.uuid()` → `schema.parse(await request.json())` → servicio → `Response.json(dto, { status })`. Todo dentro de `try/catch (error: unknown) { return apiError(error) }`.
-- `*.service.ts`: reglas de negocio y Prisma. Siempre `select` público (nunca `passwordHash`), condiciones dentro de la escritura (`updateMany` + `count`), transacciones para aforo/ventas, actor recibido como parámetro (viene del guard, no del body). Lanza `ApiError(409, …)` para conflictos de negocio.
+- `dtos/<entidad>.dto.ts`: `select` público (`satisfies Prisma.<Modelo>Select`) y, si hace falta, el mapeo fila → DTO.
+- `controllers/<entidad>/crud/<op>.ts` (o `<accion>.ts`): una función por verbo (`getEvents`, `postEvent`, `patchEvent`). Orden fijo: `requireRoles` → `requireSameOrigin` (mutaciones) → `await context.params` + `z.uuid()` → `schema.parse(await request.json())` → servicio → `Response.json(dto, { status })`. Todo dentro de `try/catch (error: unknown) { return apiError(error) }`.
+- `services/<entidad>/crud/<op>.ts` (o `<accion>.ts`): reglas de negocio y Prisma. Siempre `select` público (nunca `passwordHash`), condiciones dentro de la escritura (`updateMany` + `count`), transacciones para aforo/ventas, actor recibido como parámetro (viene del guard, no del body). Lanza `ApiError(409, …)` para conflictos de negocio.
 - Tests de integración de servicios aquí (`*.test.ts`) contra base de test.
 
 **`frontend/`**
@@ -142,7 +144,7 @@ Sigue el orden; cada paso deja algo verificable. Plantillas completas en `refere
 ## Procedimiento B — Añadir una funcionalidad a un módulo
 
 1. Issue con contrato: request/response, códigos HTTP (200/201/400/401/403/404/409), permisos (matriz ADMIN/STAFF), reglas, fixtures, estados de pantalla.
-2. Contrato → `<entidad>.schema.ts` + test del esquema.
+2. Contrato → `shared/schemas/<entidad>.schema.ts` + test del esquema.
 3. Servicio → controlador → `app/api/.../route.ts` (re-export).
 4. Probar por `curl` con y sin sesión, con `Origin`, con body inválido y campo extra.
 5. `frontend/<entidad>-api.ts` → componentes → `app/dashboard/.../page.tsx`.
@@ -151,8 +153,8 @@ Sigue el orden; cada paso deja algo verificable. Plantillas completas en `refere
 ## Convenciones
 
 - TypeScript estricto, sin `any`; errores externos como `unknown`.
-- Archivos kebab-case (`event-form.tsx`, `bar-sale.service.ts`); tipos/componentes PascalCase; variables camelCase.
-- Sufijos: `.schema.ts`, `.controller.ts`, `.service.ts`, `-api.ts`, `.test.ts`.
+- Archivos kebab-case (`event-form.tsx`, `services/bar-sale/crud/create.ts`); tipos/componentes PascalCase; variables camelCase.
+- Sufijos: `.schema.ts`, `.dto.ts`, `-api.ts`, `.test.ts`. En `services/` y `controllers/` el nombre del archivo es la operación (`create.ts`, `list.ts`, `check-in.ts`).
 - Dinero en centavos `Int` (`priceCents`, `unitPriceCents`, `totalCents`); fechas ISO con zona en contratos; mostrar en `America/La_Paz`.
 - Errores HTTP siempre `{ "error": string, "issues"?: [...] }`. Nunca stack, SQL, cookies ni credenciales.
 - Next.js 16: `params` es `Promise`; `proxy.ts` (antes middleware) solo para redirecciones, **nunca** como única barrera de permisos.

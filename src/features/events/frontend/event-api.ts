@@ -1,5 +1,5 @@
 import { fetchJson } from "@/shared/lib/api-client";
-import { eventDtoSchema, eventListSchema, type CreateEventInput } from "../event.schema";
+import { eventDtoSchema, eventListSchema, type CreateEventInput } from "../shared/schemas/event.schema";
 
 export function fetchEvents(signal?: AbortSignal) {
   return fetchJson("/api/events", eventListSchema, { signal });

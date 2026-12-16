@@ -28,13 +28,15 @@ entityCamel="$(camel "$entity")"  # barSale
 prismaModel="$entityCamel"        # prisma.barSale (ajusta si el modelo se llama distinto)
 
 base="src/features/$module"
-mkdir -p "$base/backend" "$base/frontend" "src/app/api/$module"
+back="$base/backend"
+mkdir -p "$base/shared/schemas" "$back/dtos" "$back/services/$entity/crud" "$back/controllers/$entity/crud" \
+  "$base/frontend" "src/app/api/$module"
 
 write() { # write <ruta> ; contenido por stdin
   if [[ -e "$1" ]]; then echo "  = existe, se omite: $1"; cat >/dev/null; else cat >"$1"; echo "  + $1"; fi
 }
 
-write "$base/$entity.schema.ts" <<EOF
+write "$base/shared/schemas/$entity.schema.ts" <<EOF
 import { z } from "zod";
 
 // TODO: campos que el cliente PUEDE enviar. Nunca actor, totales, contadores ni roles.
@@ -54,7 +56,7 @@ export const ${entityCamel}ListSchema = z.array(${entityCamel}DtoSchema);
 export type ${Entity}Dto = z.infer<typeof ${entityCamel}DtoSchema>;
 EOF
 
-write "$base/$entity.schema.test.ts" <<EOF
+write "$base/shared/schemas/$entity.schema.test.ts" <<EOF
 import { describe, expect, it } from "vitest";
 import { create${Entity}Schema } from "./$entity.schema";
 
@@ -65,30 +67,39 @@ describe("create${Entity}Schema", () => {
 });
 EOF
 
-write "$base/backend/$entity.service.ts" <<EOF
+write "$back/dtos/$entity.dto.ts" <<EOF
+import type { Prisma } from "@/generated/prisma/client";
+
+// TODO: ajustar al modelo real de prisma/schema.prisma. Solo columnas públicas.
+export const ${entityCamel}Select = { id: true, name: true } as const satisfies Prisma.${Entity}Select;
+EOF
+
+write "$back/services/$entity/crud/list.ts" <<EOF
 import "server-only";
 import { prisma } from "@/shared/lib/prisma";
-import type { Create${Entity}Input } from "../$entity.schema";
-
-// TODO: ajustar al modelo real de prisma/schema.prisma. Select público siempre.
-const public${Entity} = { id: true, name: true } as const;
+import { ${entityCamel}Select } from "@/features/$module/backend/dtos/$entity.dto";
 
 export function list${Entities}() {
-  return prisma.${prismaModel}.findMany({ select: public${Entity}, take: 50 });
-}
-
-export function create${Entity}(input: Create${Entity}Input) {
-  // Construir data campo a campo; nunca pasar el body completo.
-  return prisma.${prismaModel}.create({ data: { name: input.name }, select: public${Entity} });
+  return prisma.${prismaModel}.findMany({ select: ${entityCamel}Select, take: 50 });
 }
 EOF
 
-write "$base/backend/$entity.controller.ts" <<EOF
+write "$back/services/$entity/crud/create.ts" <<EOF
 import "server-only";
-import { create${Entity}Schema } from "../$entity.schema";
-import { create${Entity}, list${Entities} } from "./$entity.service";
+import { prisma } from "@/shared/lib/prisma";
+import { ${entityCamel}Select } from "@/features/$module/backend/dtos/$entity.dto";
+import type { Create${Entity}Input } from "@/features/$module/shared/schemas/$entity.schema";
+
+export function create${Entity}(input: Create${Entity}Input) {
+  // Construir data campo a campo; nunca pasar el body completo.
+  return prisma.${prismaModel}.create({ data: { name: input.name }, select: ${entityCamel}Select });
+}
+EOF
+
+write "$back/controllers/$entity/crud/list.ts" <<EOF
+import "server-only";
+import { list${Entities} } from "@/features/$module/backend/services/$entity/crud/list";
 import { requireRoles } from "@/shared/lib/access";
-import { requireSameOrigin } from "@/shared/lib/origin";
 import { apiError } from "@/shared/lib/api-error";
 
 // TODO: roles según la matriz de permisos de Proyecto/4.
@@ -98,6 +109,15 @@ export async function get${Entities}() {
     return Response.json(await list${Entities}());
   } catch (error: unknown) { return apiError(error); }
 }
+EOF
+
+write "$back/controllers/$entity/crud/create.ts" <<EOF
+import "server-only";
+import { create${Entity}Schema } from "@/features/$module/shared/schemas/$entity.schema";
+import { create${Entity} } from "@/features/$module/backend/services/$entity/crud/create";
+import { requireRoles } from "@/shared/lib/access";
+import { requireSameOrigin } from "@/shared/lib/origin";
+import { apiError } from "@/shared/lib/api-error";
 
 export async function post${Entity}(request: Request) {
   try {
@@ -110,12 +130,13 @@ export async function post${Entity}(request: Request) {
 EOF
 
 write "src/app/api/$module/route.ts" <<EOF
-export { get${Entities} as GET, post${Entity} as POST } from "@/features/$module/backend/$entity.controller";
+export { get${Entities} as GET } from "@/features/$module/backend/controllers/$entity/crud/list";
+export { post${Entity} as POST } from "@/features/$module/backend/controllers/$entity/crud/create";
 EOF
 
 write "$base/frontend/$entity-api.ts" <<EOF
 import { fetchJson } from "@/shared/lib/api-client";
-import { ${entityCamel}DtoSchema, ${entityCamel}ListSchema, type Create${Entity}Input } from "../$entity.schema";
+import { ${entityCamel}DtoSchema, ${entityCamel}ListSchema, type Create${Entity}Input } from "../shared/schemas/$entity.schema";
 
 export function fetch${Entities}(signal?: AbortSignal) {
   return fetchJson("/api/$module", ${entityCamel}ListSchema, { signal });
@@ -128,26 +149,11 @@ EOF
 
 write "$base/frontend/$entity-list.tsx" <<EOF
 "use client";
-import { useEffect, useState } from "react";
-import type { ${Entity}Dto } from "../$entity.schema";
+import { useResource } from "@/shared/hooks/use-resource";
 import { fetch${Entities} } from "./$entity-api";
 
 export function ${Entity}List({ revision }: { revision: number }) {
-  const [items, setItems] = useState<${Entity}Dto[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState("");
-
-  useEffect(() => {
-    const controller = new AbortController();
-    setLoading(true); setError("");
-    fetch${Entities}(controller.signal)
-      .then((data) => { if (!controller.signal.aborted) setItems(data); })
-      .catch((err: unknown) => {
-        if (!controller.signal.aborted) setError(err instanceof Error ? err.message : "Error de conexión");
-      })
-      .finally(() => { if (!controller.signal.aborted) setLoading(false); });
-    return () => controller.abort();
-  }, [revision]);
+  const { loading, error, data: items = [] } = useResource(fetch${Entities}, revision);
 
   if (loading) return <p role="status">Cargando…</p>;
   if (error) return <p role="alert">{error}</p>;

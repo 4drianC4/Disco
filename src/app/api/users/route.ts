@@ -1,1 +1,1 @@
-export { getUsers as GET } from "@/features/users/backend/user.controller";
+export { getUsers as GET } from "@/features/users/backend/controllers/user/crud/list";

@@ -1,23 +1,9 @@
 "use client";
-import { useEffect, useState } from "react";
-import type { DrinkDto } from "../drink.schema";
+import { useResource } from "@/shared/hooks/use-resource";
 import { fetchDrinks } from "./drink-api";
 
 export function DrinkList({ revision }: { revision: number }) {
-  const [items, setItems] = useState<DrinkDto[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState("");
-
-  useEffect(() => {
-    const controller = new AbortController();
-    fetchDrinks(controller.signal)
-      .then((data) => { if (!controller.signal.aborted) setItems(data); })
-      .catch((err: unknown) => {
-        if (!controller.signal.aborted) setError(err instanceof Error ? err.message : "Error de conexión");
-      })
-      .finally(() => { if (!controller.signal.aborted) setLoading(false); });
-    return () => controller.abort();
-  }, [revision]);
+  const { loading, error, data: items = [] } = useResource(fetchDrinks, revision);
 
   if (loading) return <p role="status">Cargando…</p>;
   if (error) return <p role="alert">{error}</p>;

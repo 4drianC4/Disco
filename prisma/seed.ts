@@ -2,6 +2,7 @@ import "dotenv/config";
 import { PrismaClient } from "../src/generated/prisma/client";
 import { PrismaPg } from "@prisma/adapter-pg";
 import bcrypt from "bcryptjs";
+import { ROLES } from "../src/shared/lib/permissions";
 
 const url = process.env.DATABASE_URL;
 if (!url) throw new Error("Falta DATABASE_URL");
@@ -13,9 +14,12 @@ async function main() {
   if (!email || !password || password.length < 8 || new TextEncoder().encode(password).length > 72)
     throw new Error("Define credenciales locales de seed: contraseña entre 8 caracteres y 72 bytes");
 
+  for (const name of ROLES)
+    await prisma.role.upsert({ where: { name }, update: {}, create: { name } });
+
   await prisma.user.upsert({
     where: { email }, update: {},
-    create: { email, name: "Administración demo", role: "ADMIN", passwordHash: await bcrypt.hash(password, 12) },
+    create: { email, name: "Administración demo", role: { connect: { name: "ADMIN" } }, passwordHash: await bcrypt.hash(password, 12) },
   });
   await prisma.event.upsert({
     where: { id: "00000000-0000-4000-8000-000000000001" }, update: {},
@@ -26,7 +30,7 @@ async function main() {
   });
   await prisma.drink.upsert({
     where: { id: "00000000-0000-4000-8000-000000000002" }, update: {},
-    create: { id: "00000000-0000-4000-8000-000000000002", name: "Agua", priceCents: 1000, categoryId: category.id },
+    create: { id: "00000000-0000-4000-8000-000000000002", name: "Agua", priceCents: 1000, stock: 24, categoryId: category.id },
   });
   await prisma.clubTable.upsert({
     where: { number: 1 }, update: {}, create: { number: 1, capacity: 4 },

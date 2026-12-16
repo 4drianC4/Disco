@@ -27,7 +27,7 @@ export default defineConfig([
     files: ["src/features/*/frontend/**/*.{ts,tsx}"],
     rules: {
       "no-restricted-imports": ["error", { patterns: [
-        { group: ["**/backend", "**/backend/**"], message: "El frontend no importa backend: usa el contrato (*.schema.ts) o la API HTTP." },
+        { group: ["**/backend", "**/backend/**"], message: "El frontend no importa backend: usa el contrato (shared/schemas) o la API HTTP." },
         { group: serverOnlyInfra, message: "Infraestructura de servidor: prohibida en frontend." },
         { group: ["@/features/*/frontend/**", "../../*/frontend/**"], message: "No importes la UI de otro módulo; súbela a src/shared/ui si es común." },
       ] }],
@@ -44,9 +44,9 @@ export default defineConfig([
     },
   },
 
-  // 3. El contrato es puro.
+  // 3. El contrato (features/<modulo>/shared) es puro: lo usan frontend y backend.
   {
-    files: ["src/features/*/*.schema.ts"],
+    files: ["src/features/*/shared/**/*.ts"],
     rules: {
       "no-restricted-imports": ["error", { patterns: [
         { group: ["**/backend/**", "**/frontend/**", ...serverOnlyInfra], message: "Un contrato solo importa zod y otros contratos." },

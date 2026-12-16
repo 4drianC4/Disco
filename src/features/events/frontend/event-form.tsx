@@ -7,7 +7,7 @@ import { localDateTimeToIso } from "@/shared/lib/dates";
 import { Button } from "@/shared/ui/button";
 import { Input } from "@/shared/ui/input";
 import { Label } from "@/shared/ui/label";
-import { createEventSchema, type CreateEventInput } from "../event.schema";
+import { createEventSchema, type CreateEventInput } from "../shared/schemas/event.schema";
 import { submitEvent } from "./event-api";
 
 const fields = ["name", "startsAt", "capacity"] as const;

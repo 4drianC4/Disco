@@ -36,9 +36,9 @@ Credenciales de seed (solo local): `admin@example.test` / `admin1234`.
 ## Arquitectura
 
 - `src/app/` solo enruta: `route.ts` re-exporta controladores, `page.tsx` compone componentes. Cero lógica de negocio.
-- `src/features/<modulo>/backend/` controladores (`requireRoles` + `requireSameOrigin` + zod) → servicio → Prisma.
+- `src/features/<modulo>/backend/` en capas: `controllers/<entidad>/crud/*` (`requireRoles` + `requireSameOrigin` + zod) → `services/<entidad>/crud/*` → Prisma, con el `select` público en `dtos/<entidad>.dto.ts`. Los endpoints que no son CRUD van en `<entidad>/<accion>.ts` junto a `crud/`.
 - `src/features/<modulo>/frontend/` componentes cliente → contrato + `fetch`.
-- `src/features/<modulo>/<entidad>.schema.ts` contrato Zod puro compartido por ambos lados.
+- `src/features/<modulo>/shared/schemas/<entidad>.schema.ts` contrato Zod puro compartido por ambos lados.
 - `src/shared/lib/` infraestructura transversal (`prisma`, `access`, `api-error`, `api-client`, …).
 - `src/generated/prisma/` cliente Prisma generado (ignorado por git).
 

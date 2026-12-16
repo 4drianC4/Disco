@@ -1,6 +1,8 @@
 import { z } from "zod";
+import { ROLES } from "@/shared/lib/permissions";
 
-export const userRoleSchema = z.enum(["ADMIN", "STAFF"]);
+export const userRoleSchema = z.enum(ROLES);
+export type UserRole = z.infer<typeof userRoleSchema>;
 
 export const userDtoSchema = z.object({
   id: z.uuid(),

@@ -1,15 +1,11 @@
 generator client {
   provider = "prisma-client"
   output   = "../src/generated/prisma"
+  
 }
 
 datasource db {
   provider = "postgresql"
-}
-
-enum Role {
-  ADMIN
-  STAFF
 }
 
 enum EventStatus {
@@ -23,11 +19,20 @@ model User {
   name         String
   email        String    @unique
   passwordHash String
-  role         Role      @default(STAFF)
+  roleId       String
   active       Boolean   @default(true)
   sales        BarSale[]
   createdAt    DateTime  @default(now())
   updatedAt    DateTime  @updatedAt
+  role         Role      @relation(fields: [roleId], references: [id], onDelete: Restrict)
+}
+
+model Role {
+  id        String   @id @default(uuid())
+  name      String   @unique
+  users     User[]
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
 }
 
 model Event {
@@ -66,12 +71,14 @@ model Drink {
   categoryId String
   category   Category      @relation(fields: [categoryId], references: [id], onDelete: Restrict)
   priceCents Int
+  stock      Int           @default(0)
   available  Boolean       @default(true)
   saleItems  BarSaleItem[]
   createdAt  DateTime      @default(now())
   updatedAt  DateTime      @updatedAt
 
   @@index([categoryId])
+  @@index([stock])
 }
 
 model BarSale {
